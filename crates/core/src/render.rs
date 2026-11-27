@@ -26,7 +26,25 @@ pub fn class_color(class_id: usize) -> [u8; 3] {
 
 const EXCLUDED: [u8; 3] = [110, 110, 110];
 
-fn blend_mask(img: &mut RgbImage, mask: &Mask, color: [u8; 3], outline: bool) {
+/// How masks are drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverlayStyle {
+    /// Tint the inside of each mask (50 %, like mmdet's `show_result`).
+    pub fill: bool,
+    /// Draw each mask's outline in its class colour.
+    pub outline: bool,
+}
+
+impl Default for OverlayStyle {
+    fn default() -> Self {
+        OverlayStyle {
+            fill: true,
+            outline: true,
+        }
+    }
+}
+
+fn blend_mask(img: &mut RgbImage, mask: &Mask, color: [u8; 3], style: OverlayStyle) {
     let (iw, ih) = (img.width(), img.height());
     let (w, h) = (mask.w as usize, mask.h as usize);
     let stride = iw as usize * 3;
@@ -49,14 +67,14 @@ fn blend_mask(img: &mut RgbImage, mask: &Mask, color: [u8; 3], outline: bool) {
             }
             let p = gy * stride + gx * 3;
             let (xi, yi) = (x as isize, y as isize);
-            let edge = outline && !(on(xi - 1, yi) && on(xi + 1, yi) && on(xi, yi - 1) && on(xi, yi + 1));
-            for c in 0..3 {
-                buf[p + c] = if edge {
-                    color[c]
-                } else {
+            let edge = style.outline && !(on(xi - 1, yi) && on(xi + 1, yi) && on(xi, yi - 1) && on(xi, yi + 1));
+            if edge {
+                buf[p..p + 3].copy_from_slice(&color);
+            } else if style.fill {
+                for c in 0..3 {
                     // the original: img[mask] = img[mask] * 0.5 + color * 0.5
-                    ((buf[p + c] as u16 + color[c] as u16) / 2) as u8
-                };
+                    buf[p + c] = ((buf[p + c] as u16 + color[c] as u16) / 2) as u8;
+                }
             }
         }
     }
@@ -95,16 +113,16 @@ pub fn display_base(img: &RgbImage, max_side: u32) -> (RgbImage, f32) {
     (image::imageops::thumbnail(img, w, h), w as f32 / img.width() as f32)
 }
 
-/// The image with every kept object's mask blended in its class colour
-/// (50 %, like mmdet's `show_result`) and outlined.  Objects whose id is in
-/// `excluded` are drawn in grey.  `base` may be a reduced copy of the image
-/// made by [`display_base`]; pass its scale.
+/// The image with every kept object's mask drawn in its class colour.
+/// Objects whose id is in `excluded` are drawn in grey.  `base` may be a
+/// reduced copy of the image made by [`display_base`]; pass its scale.
 pub fn render_overlay(
     base: &RgbImage,
     scale: f32,
     analysis: &Analysis,
     objects: &[Object],
     excluded: &[usize],
+    style: OverlayStyle,
 ) -> RgbImage {
     let mut img = base.clone();
     for o in objects {
@@ -115,9 +133,9 @@ pub fn render_overlay(
                 class_color(o.class_id)
             };
             if scale == 1.0 {
-                blend_mask(&mut img, mask, color, true);
+                blend_mask(&mut img, mask, color, style);
             } else {
-                blend_mask(&mut img, &scale_mask(mask, scale), color, true);
+                blend_mask(&mut img, &scale_mask(mask, scale), color, style);
             }
         }
     }

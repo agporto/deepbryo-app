@@ -86,5 +86,6 @@ python tools/dev/compare_csv.py out_python out_rust
   provider can run the three graphs when the model is loaded and falls back to
   the CPU if it cannot, also when a later run fails.
 * The window on real displays: it was exercised on Linux with the software
-  renderer under a virtual display (open, analyse, zoom, pan, click to remove,
-  scale tool, table).
+  renderer under a virtual display, with scripted clicks and keys (open,
+  analyse, zoom, pan, select and leave out a structure, hide a kind, edge
+  margin, scale tool, stepping through a folder, menu, light and dark theme).

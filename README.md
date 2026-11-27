@@ -36,7 +36,7 @@ when this port was written and need a first run on your side:
 2. **GPU acceleration and the Windows and macOS builds.** They were written
    on Linux and are built and smoke-tested by the GitHub workflows in this
    repository, not by hand. The CPU path is the tested one; if the GPU path
-   misbehaves, choose *Run on: CPU only* in the app.
+   misbehaves, choose *Processor only* in the menu of the app.
 
 ## Install
 
@@ -56,22 +56,28 @@ folder when it starts (see [The model](#the-model)).
 
 ## Using the application
 
-Open an image (JPG, PNG, TIF or BMP). The image is histogram-equalised and
-analysed, and the detected structures are drawn over it.
+Open a micrograph (JPG, PNG, TIF or BMP). The image is histogram-equalised and
+analysed, and every structure found is outlined in the colour of its kind.
 
-| Control | What it does |
+The window has two parts: the image, with a strip of readouts under it like
+the data bar of an SEM image (file, number of structures, scale, a scale bar
+that follows the zoom), and a panel that summarises the measurements.
+
+| Where | What it does |
 | --- | --- |
-| Object class | Show all structures or one class (autozooid, orifice, avicularium, spiramen, ovicell, ascopore, opesia). |
-| Show labels / bounding boxes / structure IDs | What is drawn on top of the masks. |
-| Confidence threshold | Hide detections the model is less sure about. |
-| Distance from image border | Drop objects closer than the given number of pixels to the left, top, right or bottom edge. |
-| Automated filtering, Strictness | The app's shape-based filter that removes occluded or malformed objects. |
-| Remove objects from the output by ID | Type IDs, or click objects in the image, to leave them out of the table and the CSV. They turn grey. |
-| Set image scale using two points | Click the two ends of the scale bar and enter its length in μm. The table then reports mm and mm². |
-| Save CSV… | Writes the table in the same layout as the Python app. |
-| Run on | *Auto* uses the GPU when ONNX Runtime can; *CPU only* never does. |
+| Structures | One line per kind (autozooid, orifice, avicularium, spiramen, ovicell, ascopore, opesia): how many, the median of the chosen measurement, and every structure as a tick on a shared axis. Choose area, length, width, perimeter, circularity or solidity. Click a kind to hide it. |
+| Confidence | A histogram of the model's confidence in its detections. Drag the marker to drop the ones it is less sure of. |
+| Edge margin | Leave out structures within the given number of pixels of the left, top, right or bottom edge. The band is shaded on the image. |
+| Drop damaged structures | The automated filter of the original app, which removes occluded or malformed outlines, from lenient to strict. |
+| Scale | Mark the two ends of the image's scale bar and enter its length in μm. Measurements are then shown in μm and mm and saved in mm. The scale stays set for the next images. |
+| Fill, Boxes, Names, Numbers | What is drawn over the image. |
+| Click a structure | Shows its measurements. *Leave out of the results* (or `X` / `Delete`) removes it; it turns grey and can be put back. |
+| Save measurements | Writes the CSV, in the same layout as the Python app. |
+| Menu (top right) | Run the model on the graphics card or the processor only; light or dark theme; About. |
 
-Scroll to zoom, drag to move the image, *Fit* to see all of it.
+Scroll to zoom, drag to move the image, `F` to fit it. The arrow keys and the
+arrows in the data bar step through the images of the folder; `O` opens
+another image.
 
 ## Batch processing
 
@@ -172,8 +178,13 @@ produced the reference values), `packaging/` (bundles).
 * Every kept object is drawn. mmdetection's `show_result` silently hides
   objects with a score of 0.3 or less even when the threshold is lower.
 * Class colours are fixed (colour-blind-safe palette) instead of random.
-* The table is shown by default; a third click with the scale tool starts a
-  new measurement.
+* The interface is new. There is no table on screen: the panel shows counts
+  and distributions per kind of structure, and the CSV holds the rows.
+  Several kinds can be shown at once. Structures are left out by clicking them
+  instead of typing IDs. The scale persists from image to image.
+* "Strictness" of the automated filter: in the Python code a *higher* value
+  removes *fewer* objects. The slider here reads lenient to strict, left to
+  right; `deepbryo-cli -s` keeps the original meaning.
 * `deepbryo-cli` names the CSV after the full file stem (`image.jpeg` →
   `image.csv`; `app-cli.py` cuts the last four characters) and skips files
   that are not images.

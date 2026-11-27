@@ -119,6 +119,7 @@ fn run(args: Args) -> Result<bool> {
     };
     let filter = FilterSettings {
         class,
+        hidden_classes: Vec::new(),
         confidence: args.confidence,
         padding: [args.padding[0], args.padding[1], args.padding[2], args.padding[3]],
         autofilter: args.autofilter,
@@ -188,7 +189,14 @@ fn process(
     }
     if let Some(dir) = &args.overlay_dir {
         let stem = path.file_stem().unwrap().to_string_lossy();
-        let overlay = render::render_overlay(&equalized, 1.0, &analysis, &objects, &[]);
+        let overlay = render::render_overlay(
+            &equalized,
+            1.0,
+            &analysis,
+            &objects,
+            &[],
+            render::OverlayStyle::default(),
+        );
         let out = dir.join(format!("{stem}.png"));
         overlay
             .save(&out)

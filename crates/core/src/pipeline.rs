@@ -17,6 +17,8 @@ use crate::mask::Mask;
 pub struct FilterSettings {
     /// `None` = all classes, otherwise the 0-based class index.
     pub class: Option<usize>,
+    /// Classes (0-based) to leave out; lets several classes be shown at once.
+    pub hidden_classes: Vec<usize>,
     /// Minimum confidence.
     pub confidence: f32,
     /// Minimum distance from the image border: left, top, right, bottom (px).
@@ -31,6 +33,7 @@ impl Default for FilterSettings {
     fn default() -> Self {
         FilterSettings {
             class: None,
+            hidden_classes: Vec::new(),
             confidence: 0.5,
             padding: [0.0; 4],
             autofilter: false,
@@ -112,7 +115,9 @@ impl Analysis {
             .items
             .iter()
             .enumerate()
-            .filter(|(_, d)| filter.class.is_none_or(|c| c == d.class_id))
+            .filter(|(_, d)| {
+                filter.class.is_none_or(|c| c == d.class_id) && !filter.hidden_classes.contains(&d.class_id)
+            })
             .filter(|(_, d)| !border_or_confidence_reject(&d.bbox, d.score, w, h, &filter.padding, filter.confidence))
             .map(|(i, _)| i)
             .collect();

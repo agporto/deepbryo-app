@@ -86,6 +86,14 @@ fn pipeline_runs_and_is_consistent() {
     };
     assert!(analysis.select(&engine, &filtered, &auto).unwrap().len() <= high.len());
     if nc > 1 {
+        let hide = FilterSettings {
+            confidence: 0.0,
+            hidden_classes: vec![0, 1],
+            ..Default::default()
+        };
+        let rest = analysis.select(&engine, &hide, &auto).unwrap();
+        assert!(rest.iter().all(|o| o.class_id > 1));
+        assert_eq!(rest.len(), items.iter().filter(|d| d.class_id > 1).count());
         let one = FilterSettings {
             confidence: 0.0,
             class: Some(1),
@@ -130,11 +138,21 @@ fn pipeline_runs_and_is_consistent() {
     }
 
     // the overlay has the image's size, at full and reduced resolution
-    let overlay = render::render_overlay(&eq, 1.0, &analysis, &high, &[]);
+    let overlay = render::render_overlay(&eq, 1.0, &analysis, &high, &[], render::OverlayStyle::default());
     assert_eq!(overlay.dimensions(), eq.dimensions());
     let (small, scale) = render::display_base(&eq, 400);
     assert!(small.width().max(small.height()) <= 400 && scale < 1.0);
-    let overlay = render::render_overlay(&small, scale, &analysis, &high, &[]);
+    let overlay = render::render_overlay(
+        &small,
+        scale,
+        &analysis,
+        &high,
+        &[],
+        render::OverlayStyle {
+            fill: false,
+            outline: true,
+        },
+    );
     assert_eq!(overlay.dimensions(), small.dimensions());
 
     // a second run gives the same detections
