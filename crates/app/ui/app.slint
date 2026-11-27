@@ -1,0 +1,908 @@
+import { Button, CheckBox, ComboBox, Slider, SpinBox, LineEdit, ScrollView, StandardTableView, AboutSlint, Spinner, Palette } from "std-widgets.slint";
+
+// One detected object as drawn over the image (coordinates in image pixels).
+export struct ObjView {
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    id: int,
+    label: string,
+    tint: color,
+    excluded: bool,
+}
+
+export struct ScalePoint {
+    x: float,
+    y: float,
+}
+
+component SectionTitle inherits Text {
+    font-size: 13px;
+    font-weight: 700;
+    color: Palette.foreground;
+    vertical-alignment: center;
+}
+
+component Hint inherits Text {
+    font-size: 11px;
+    color: Palette.foreground.transparentize(0.4);
+    wrap: word-wrap;
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Palette.border;
+}
+
+component ValueSlider inherits HorizontalLayout {
+    in-out property <float> value;
+    callback changed();
+    spacing: 8px;
+    Slider {
+        minimum: 0;
+        maximum: 1;
+        value <=> root.value;
+        changed => {
+            root.changed();
+        }
+    }
+
+    property <int> hundredths: Math.round(root.value * 100);
+    Text {
+        width: 34px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        // always two decimals
+        text: Math.floor(root.hundredths / 100) + "." + (Math.mod(root.hundredths, 100) < 10 ? "0" : "") + Math.mod(root.hundredths, 100);
+    }
+}
+
+component PadField inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <int> value;
+    callback edited();
+    spacing: 6px;
+    Text {
+        text: root.label;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+
+    SpinBox {
+        width: 110px;
+        minimum: 0;
+        maximum: 2000;
+        value <=> root.value;
+        edited => {
+            root.edited();
+        }
+    }
+}
+
+// The image with its overlays. Scroll to zoom, drag to pan, click to pick.
+component Viewer inherits Rectangle {
+    in property <image> source;
+    in property <int> image-width;
+    in property <int> image-height;
+    in property <[ObjView]> objects;
+    in property <bool> show-labels;
+    in property <bool> show-boxes;
+    in property <bool> show-ids;
+    in property <bool> scale-mode;
+    in property <[ScalePoint]> scale-points;
+    // click position in image pixels
+    callback clicked(float, float);
+
+    property <bool> fit: true;
+    property <float> user-zoom: 1;
+    property <length> user-x;
+    property <length> user-y;
+    property <float> factor;
+    property <float> fit-zoom: root.image-width > 0 && root.image-height > 0 ? Math.min((self.width - 24px) / 1px / root.image-width, (self.height - 24px) / 1px / root.image-height) : 1;
+    out property <float> zoom: root.fit ? Math.max(root.fit-zoom, 0.001) : root.user-zoom;
+    property <length> ox: root.fit ? (self.width - root.image-width * root.zoom * 1px) / 2 : root.user-x;
+    property <length> oy: root.fit ? (self.height - root.image-height * root.zoom * 1px) / 2 : root.user-y;
+
+    public function fit-view() {
+        root.fit = true;
+    }
+    public function zoom-at(f: float, cx: length, cy: length) {
+        root.factor = Math.clamp(root.zoom * f, Math.min(root.fit-zoom, 1) * 0.5, 40) / root.zoom;
+        root.user-x = cx - (cx - root.ox) * root.factor;
+        root.user-y = cy - (cy - root.oy) * root.factor;
+        root.user-zoom = root.zoom * root.factor;
+        root.fit = false;
+    }
+    public function zoom-center(f: float) {
+        root.zoom-at(f, root.width / 2, root.height / 2);
+    }
+    public function actual-size() {
+        root.zoom-at(1 / root.zoom, root.width / 2, root.height / 2);
+    }
+
+    clip: true;
+    background: #17191d;
+
+    Image {
+        x: root.ox;
+        y: root.oy;
+        width: root.image-width * root.zoom * 1px;
+        height: root.image-height * root.zoom * 1px;
+        source: root.source;
+        image-fit: fill;
+        image-rendering: root.zoom >= 3 ? pixelated : smooth;
+    }
+
+    for o in root.objects: Rectangle {
+        x: root.ox + o.x * root.zoom * 1px;
+        y: root.oy + o.y * root.zoom * 1px;
+        width: o.w * root.zoom * 1px;
+        height: o.h * root.zoom * 1px;
+        border-width: root.show-boxes ? 1.5px : 0px;
+        border-color: o.excluded ? #9a9a9a : o.tint;
+
+        if root.show-labels: Rectangle {
+            x: 0px;
+            y: -self.height;
+            width: label.preferred-width + 8px;
+            height: label.preferred-height + 2px;
+            background: o.excluded ? #9a9a9a : o.tint;
+            border-radius: 2px;
+            label := Text {
+                text: o.label;
+                font-size: 11px;
+                color: #101216;
+            }
+        }
+        if root.show-ids: Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: idtext.preferred-width + 8px;
+            height: idtext.preferred-height + 2px;
+            background: #000000cc;
+            border-radius: 2px;
+            idtext := Text {
+                text: o.id;
+                font-size: 12px;
+                font-weight: 600;
+                color: white;
+            }
+        }
+    }
+
+    // scale tool: line and end points
+    if root.scale-mode && root.scale-points.length == 2: Path {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        viewbox-width: root.width / 1px;
+        viewbox-height: root.height / 1px;
+        stroke: #ff3b30;
+        stroke-width: 2px;
+        MoveTo {
+            x: (root.ox + root.scale-points[0].x * root.zoom * 1px) / 1px;
+            y: (root.oy + root.scale-points[0].y * root.zoom * 1px) / 1px;
+        }
+
+        LineTo {
+            x: (root.ox + root.scale-points[1].x * root.zoom * 1px) / 1px;
+            y: (root.oy + root.scale-points[1].y * root.zoom * 1px) / 1px;
+        }
+    }
+    if root.scale-mode: Rectangle {
+        for p in root.scale-points: Rectangle {
+            x: root.ox + p.x * root.zoom * 1px - 5px;
+            y: root.oy + p.y * root.zoom * 1px - 5px;
+            width: 10px;
+            height: 10px;
+            border-radius: 5px;
+            background: #ff3b3055;
+            border-width: 2px;
+            border-color: #ff3b30;
+        }
+    }
+
+    touch := TouchArea {
+        property <length> start-ox;
+        property <length> start-oy;
+        property <bool> dragged;
+        mouse-cursor: root.scale-mode ? MouseCursor.crosshair : (self.pressed && self.dragged ? MouseCursor.grabbing : MouseCursor.default);
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                self.start-ox = root.ox;
+                self.start-oy = root.oy;
+                self.dragged = false;
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && !self.dragged && root.image-width > 0 {
+                root.clicked((self.mouse-x - root.ox) / 1px / root.zoom, (self.mouse-y - root.oy) / 1px / root.zoom);
+            }
+        }
+        moved => {
+            if self.pressed && (self.dragged || Math.abs((self.mouse-x - self.pressed-x) / 1px) > 4 || Math.abs((self.mouse-y - self.pressed-y) / 1px) > 4) {
+                if !self.dragged {
+                    root.user-zoom = root.zoom;
+                    root.fit = false;
+                    self.dragged = true;
+                }
+                root.user-x = self.start-ox + self.mouse-x - self.pressed-x;
+                root.user-y = self.start-oy + self.mouse-y - self.pressed-y;
+            }
+        }
+        scroll-event(e) => {
+            if root.image-width > 0 {
+                root.zoom-at(Math.pow(1.0025, e.delta-y / 1px), self.mouse-x, self.mouse-y);
+            }
+            return accept;
+        }
+    }
+}
+
+component AboutBox inherits Rectangle {
+    in property <string> version;
+    in property <string> model-info;
+    callback close();
+    background: Palette.background;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Palette.border;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #00000066;
+    // swallow clicks so that they do not reach the backdrop
+    TouchArea { }
+
+    VerticalLayout {
+        padding: 24px;
+        spacing: 12px;
+        alignment: start;
+        Image {
+            source: @image-url("../../../assets/logo.png");
+            height: 150px;
+            image-fit: contain;
+        }
+
+        Text {
+            text: "DeepBryo " + root.version;
+            font-size: 16px;
+            font-weight: 700;
+            horizontal-alignment: center;
+        }
+
+        Text {
+            text: "AI-assisted segmentation and morphometric characterisation of cheilostome bryozoans.";
+            wrap: word-wrap;
+            horizontal-alignment: center;
+        }
+
+        Hint {
+            text: "Di Martino E., Berning B., Gordon D.P., Kuklinski P., Liow L.H., Ramsfjell M.H., Ribeiro H.L., Smith A.M., Taylor P.D., Voje K.L., Waeschenbach A., Porto A. (2022) DeepBryo: a web app for AI-assisted morphometric characterization of cheilostome bryozoans. bioRxiv, doi:10.1101/2022.11.17.516938";
+            horizontal-alignment: center;
+        }
+
+        Hint {
+            text: root.model-info;
+            horizontal-alignment: center;
+        }
+
+        AboutSlint {
+            preferred-height: 90px;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+            Button {
+                text: "Close";
+                clicked => {
+                    root.close();
+                }
+            }
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: root.file-name == "" ? "DeepBryo" : root.file-name + " - DeepBryo";
+    icon: @image-url("../../../assets/icon-256.png");
+    preferred-width: 1320px;
+    preferred-height: 840px;
+    min-width: 920px;
+    min-height: 600px;
+
+    // ---- state provided by the application ----
+    in property <bool> model-ready;
+    in property <string> model-message;
+    in property <[string]> class-options: ["all"];
+    in property <image> view-image;
+    in property <int> image-width;
+    in property <int> image-height;
+    in property <[ObjView]> objects;
+    in property <[[StandardListViewItem]]> table-rows;
+    in property <string> table-note;
+    in property <int> table-count;
+    in property <string> status;
+    in property <string> file-name;
+    in property <string> device-text;
+    in property <string> model-info;
+    in property <string> version;
+    in property <bool> busy;
+    in property <string> error-text;
+    in property <string> scale-text;
+    in property <[ScalePoint]> scale-points;
+    in-out property <string> excluded-text;
+
+    // ---- settings read by the application ----
+    in-out property <int> class-index: 0;
+    in-out property <bool> show-labels: false;
+    in-out property <bool> show-boxes: false;
+    in-out property <bool> show-ids: false;
+    in-out property <float> confidence: 0.5;
+    in-out property <bool> pad-enabled: false;
+    in-out property <int> pad-left: 0;
+    in-out property <int> pad-top: 0;
+    in-out property <int> pad-right: 0;
+    in-out property <int> pad-bottom: 0;
+    in-out property <bool> autofilter: false;
+    in-out property <float> strictness: 0.5;
+    in-out property <bool> show-table: true;
+    in-out property <bool> scale-mode: false;
+    in-out property <int> scale-length: 100;
+    in-out property <bool> about-open: false;
+    // 0 = automatic (GPU if available), 1 = CPU only
+    in-out property <int> device-index: 0;
+
+    callback open-image();
+    callback choose-model();
+    callback save-csv();
+    callback settings-changed();
+    callback excluded-edited(string);
+    callback image-clicked(float, float);
+    callback scale-changed();
+    callback scale-reset();
+    callback device-changed();
+
+    public function fit-view() {
+        viewer.fit-view();
+    }
+
+    HorizontalLayout {
+        // ------------------------------------------------ sidebar
+        Rectangle {
+            width: 300px;
+            background: Palette.alternate-background;
+            VerticalLayout {
+                // header
+                HorizontalLayout {
+                    padding: 14px;
+                    spacing: 10px;
+                    Image {
+                        source: @image-url("../../../assets/icon-256.png");
+                        width: 40px;
+                        height: 40px;
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: "DeepBryo";
+                            font-size: 18px;
+                            font-weight: 700;
+                        }
+
+                        Hint {
+                            text: "Segmentation of cheilostome bryozoans";
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    padding-bottom: 12px;
+                    Button {
+                        text: "Open image…";
+                        primary: true;
+                        enabled: root.model-ready;
+                        clicked => {
+                            root.open-image();
+                        }
+                    }
+                }
+
+                Divider { }
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 9px;
+                        alignment: start;
+
+                        SectionTitle {
+                            text: "Object class";
+                        }
+
+                        ComboBox {
+                            model: root.class-options;
+                            current-index <=> root.class-index;
+                            selected => {
+                                root.settings-changed();
+                            }
+                        }
+
+                        CheckBox {
+                            text: "Show labels";
+                            checked <=> root.show-labels;
+                        }
+
+                        CheckBox {
+                            text: "Show bounding boxes";
+                            checked <=> root.show-boxes;
+                        }
+
+                        CheckBox {
+                            text: "Show structure IDs";
+                            checked <=> root.show-ids;
+                        }
+
+                        Divider { }
+
+                        SectionTitle {
+                            text: "Confidence threshold";
+                        }
+
+                        ValueSlider {
+                            value <=> root.confidence;
+                            changed => {
+                                root.settings-changed();
+                            }
+                        }
+
+                        Divider { }
+
+                        SectionTitle {
+                            text: "Filter objects";
+                        }
+
+                        CheckBox {
+                            text: "Distance from image border (pixels)";
+                            checked <=> root.pad-enabled;
+                            toggled => {
+                                root.settings-changed();
+                            }
+                        }
+
+                        if root.pad-enabled: VerticalLayout {
+                            spacing: 6px;
+                            padding-left: 26px;
+                            PadField {
+                                label: "Left";
+                                value <=> root.pad-left;
+                                edited => {
+                                    root.settings-changed();
+                                }
+                            }
+
+                            PadField {
+                                label: "Top";
+                                value <=> root.pad-top;
+                                edited => {
+                                    root.settings-changed();
+                                }
+                            }
+
+                            PadField {
+                                label: "Right";
+                                value <=> root.pad-right;
+                                edited => {
+                                    root.settings-changed();
+                                }
+                            }
+
+                            PadField {
+                                label: "Bottom";
+                                value <=> root.pad-bottom;
+                                edited => {
+                                    root.settings-changed();
+                                }
+                            }
+                        }
+                        CheckBox {
+                            text: "Automated filtering";
+                            checked <=> root.autofilter;
+                            toggled => {
+                                root.settings-changed();
+                            }
+                        }
+
+                        Text {
+                            text: "Strictness";
+                            color: root.autofilter ? Palette.foreground : Palette.foreground.transparentize(0.5);
+                        }
+
+                        ValueSlider {
+                            value <=> root.strictness;
+                            changed => {
+                                if root.autofilter {
+                                    root.settings-changed();
+                                }
+                            }
+                        }
+
+                        Divider { }
+
+                        SectionTitle {
+                            text: "Output table";
+                        }
+
+                        CheckBox {
+                            text: "Show table";
+                            checked <=> root.show-table;
+                        }
+
+                        Text {
+                            text: "Remove objects from the output by ID";
+                            wrap: word-wrap;
+                        }
+
+                        LineEdit {
+                            placeholder-text: "e.g. 3, 7, 12";
+                            text <=> root.excluded-text;
+                            accepted(t) => {
+                                root.excluded-edited(t);
+                            }
+                            edited(t) => {
+                                root.excluded-edited(t);
+                            }
+                        }
+
+                        Hint {
+                            text: "Or click an object in the image to remove or restore it.";
+                        }
+
+                        Divider { }
+
+                        SectionTitle {
+                            text: "Set scale";
+                        }
+
+                        CheckBox {
+                            text: "Set image scale using two points";
+                            checked <=> root.scale-mode;
+                            toggled => {
+                                root.scale-changed();
+                            }
+                        }
+
+                        if root.scale-mode: VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: "Length (μm)";
+                                    vertical-alignment: center;
+                                    horizontal-stretch: 1;
+                                }
+
+                                SpinBox {
+                                    width: 110px;
+                                    minimum: 0;
+                                    maximum: 2000;
+                                    step-size: 25;
+                                    value <=> root.scale-length;
+                                    edited => {
+                                        root.scale-changed();
+                                    }
+                                }
+                            }
+
+                            Text {
+                                text: root.scale-text;
+                                wrap: word-wrap;
+                            }
+
+                            HorizontalLayout {
+                                alignment: start;
+                                Button {
+                                    text: "Clear points";
+                                    enabled: root.scale-points.length > 0;
+                                    clicked => {
+                                        root.scale-reset();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Divider { }
+
+                VerticalLayout {
+                    padding: 10px;
+                    padding-left: 14px;
+                    padding-right: 14px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text {
+                            text: "Run on";
+                            vertical-alignment: center;
+                        }
+
+                        ComboBox {
+                            horizontal-stretch: 1;
+                            model: ["Auto (GPU if available)", "CPU only"];
+                            current-index <=> root.device-index;
+                            selected => {
+                                root.device-changed();
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Hint {
+                            text: root.device-text;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                        }
+
+                        Button {
+                            text: "About";
+                            clicked => {
+                                root.about-open = true;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            width: 1px;
+            background: Palette.border;
+        }
+
+        // ------------------------------------------------ main area
+        VerticalLayout {
+            horizontal-stretch: 1;
+
+            // toolbar
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 14px;
+                spacing: 8px;
+                Text {
+                    text: root.file-name == "" ? "No image" : root.file-name;
+                    font-weight: 600;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+
+                if root.busy: Spinner {
+                    width: 22px;
+                    height: 22px;
+                    indeterminate: true;
+                }
+                // fixed box: the zoom text must not feed back into the layout
+                Rectangle {
+                    width: 56px;
+                    height: 24px;
+                    Text {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        text: root.image-width > 0 ? Math.round(viewer.zoom * 100) + " %" : "";
+                        vertical-alignment: center;
+                        horizontal-alignment: right;
+                    }
+                }
+
+                Button {
+                    text: "−";
+                    enabled: root.image-width > 0;
+                    clicked => {
+                        viewer.zoom-center(1 / 1.25);
+                    }
+                }
+
+                Button {
+                    text: "+";
+                    enabled: root.image-width > 0;
+                    clicked => {
+                        viewer.zoom-center(1.25);
+                    }
+                }
+
+                Button {
+                    text: "1:1";
+                    enabled: root.image-width > 0;
+                    clicked => {
+                        viewer.actual-size();
+                    }
+                }
+
+                Button {
+                    text: "Fit";
+                    enabled: root.image-width > 0;
+                    clicked => {
+                        viewer.fit-view();
+                    }
+                }
+            }
+
+            // image
+            Rectangle {
+                vertical-stretch: 3;
+                min-height: 200px;
+                viewer := Viewer {
+                    source: root.view-image;
+                    image-width: root.image-width;
+                    image-height: root.image-height;
+                    objects: root.objects;
+                    show-labels: root.show-labels;
+                    show-boxes: root.show-boxes;
+                    show-ids: root.show-ids;
+                    scale-mode: root.scale-mode;
+                    scale-points: root.scale-points;
+                    clicked(x, y) => {
+                        root.image-clicked(x, y);
+                    }
+                }
+
+                if root.image-width == 0: VerticalLayout {
+                    alignment: center;
+                    spacing: 12px;
+                    padding: 40px;
+                    Text {
+                        text: root.model-ready ? "Open an image to begin" : (root.model-message == "" ? "Loading the model…" : "The model was not found");
+                        font-size: 20px;
+                        font-weight: 600;
+                        color: #e8e8e8;
+                        horizontal-alignment: center;
+                    }
+
+                    Text {
+                        text: root.model-ready ? "JPG, PNG, TIF or BMP. Scroll to zoom, drag to move, click an object to remove it from the output." : root.model-message;
+                        color: #b4b8bf;
+                        wrap: word-wrap;
+                        horizontal-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        if root.model-ready: Button {
+                            text: "Open image…";
+                            primary: true;
+                            clicked => {
+                                root.open-image();
+                            }
+                        }
+                        if !root.model-ready && root.model-message != "": Button {
+                            text: "Choose model folder…";
+                            primary: true;
+                            clicked => {
+                                root.choose-model();
+                            }
+                        }
+                    }
+                }
+                if root.error-text != "": Rectangle {
+                    x: 12px;
+                    y: 12px;
+                    width: parent.width - 24px;
+                    height: err.preferred-height + 16px;
+                    background: #5c1f1fee;
+                    border-radius: 6px;
+                    err := Text {
+                        x: 10px;
+                        width: parent.width - 20px;
+                        text: root.error-text;
+                        color: #ffd9d6;
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // table
+            if root.show-table && root.image-width > 0: Rectangle {
+                height: 1px;
+                background: Palette.border;
+            }
+            if root.show-table && root.image-width > 0: VerticalLayout {
+                vertical-stretch: 1;
+                min-height: 190px;
+                preferred-height: 260px;
+                HorizontalLayout {
+                    padding: 8px;
+                    padding-left: 14px;
+                    spacing: 10px;
+                    Text {
+                        text: root.table-note;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+
+                    Button {
+                        text: "Save CSV…";
+                        enabled: root.table-count > 0;
+                        clicked => {
+                            root.save-csv();
+                        }
+                    }
+                }
+
+                StandardTableView {
+                    columns: [
+                        { title: "ID", min-width: 50px },
+                        { title: "category", min-width: 110px },
+                        { title: "width(bbox)", min-width: 120px },
+                        { title: "height(bbox)", min-width: 120px },
+                        { title: "area", min-width: 100px },
+                        { title: "perimeter", min-width: 100px },
+                        { title: "solidity", min-width: 80px },
+                        { title: "circularity", min-width: 105px },
+                        { title: "eccentricity", min-width: 110px },
+                        { title: "majorAxis", min-width: 95px },
+                        { title: "minorAxis", min-width: 95px },
+                        { title: "angle", min-width: 70px },
+                        { title: "center_x", min-width: 80px },
+                        { title: "center_y", min-width: 80px },
+                        { title: "hu1", min-width: 95px },
+                        { title: "hu2", min-width: 95px },
+                        { title: "hu3", min-width: 95px },
+                        { title: "hu4", min-width: 95px },
+                        { title: "hu5", min-width: 95px },
+                        { title: "hu6", min-width: 95px },
+                        { title: "hu7", min-width: 95px },
+                        { title: "confidence", min-width: 105px },
+                        { title: "unit", min-width: 60px },
+                    ];
+                    rows: root.table-rows;
+                }
+            }
+
+            Divider { }
+
+            // status bar
+            HorizontalLayout {
+                padding: 6px;
+                padding-left: 14px;
+                padding-right: 14px;
+                Text {
+                    text: root.status;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    horizontal-stretch: 1;
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------ about
+    if root.about-open: Rectangle {
+        background: #00000088;
+        TouchArea {
+            clicked => {
+                root.about-open = false;
+            }
+        }
+
+        AboutBox {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 460px;
+            height: self.preferred-height;
+            version: root.version;
+            model-info: root.model-info;
+            close => {
+                root.about-open = false;
+            }
+        }
+    }
+}

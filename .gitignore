@@ -1,0 +1,7 @@
+/target
+/dist
+/models
+*.pth
+*.onnx
+__pycache__/
+.DS_Store

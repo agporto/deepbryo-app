@@ -1,0 +1,89 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, os: ubuntu-22.04, ort: linux-x64, lib: libonnxruntime.so }
+          - { name: Windows, os: windows-latest, ort: windows-x64, lib: onnxruntime.dll }
+          - { name: macOS, os: macos-latest, ort: macos-arm64, lib: libonnxruntime.dylib }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libegl1-mesa-dev libgles2-mesa-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        run: cargo build --release --workspace --locked
+
+      - name: Unit tests (OpenCV, XGBoost and pandas reference values)
+        run: cargo test --release -p deepbryo-core --locked
+
+      # End-to-end smoke test: a random-weight checkpoint with DeepBryo's
+      # layout is exported and run through the CLI with this platform's
+      # ONNX Runtime.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Export a random-weight model
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            pip install "torch<2.16" --index-url https://download.pytorch.org/whl/cpu
+          fi
+          pip install "torch<2.16" onnx onnxruntime numpy
+          python tools/dev/make_random_checkpoint.py smoke.pth 3
+          python tools/export_onnx.py smoke.pth -o models/deepbryo-tiny
+
+      - name: Fetch ONNX Runtime
+        run: python packaging/fetch_onnxruntime.py --target ${{ matrix.ort }} --out dist/ort
+
+      - name: Run the CLI on the CPU
+        shell: bash
+        run: |
+          mkdir -p smoke_in && cp crates/core/tests/fixtures/pre_3_src.png crates/core/tests/fixtures/pre_4_src.png smoke_in/
+          ROOT="$(pwd -W 2>/dev/null || pwd)"   # a Windows-style path on Windows
+          export DEEPBRYO_ORT_DYLIB="$ROOT/dist/ort/${{ matrix.lib }}"
+          ./target/release/deepbryo-cli -i smoke_in -o smoke_out --model-dir models/deepbryo-tiny --device cpu -t 0.9 -a
+          ls -l smoke_out
+          test -s smoke_out/pre_3_src.csv
+          head -3 smoke_out/pre_3_src.csv
+
+      - name: End-to-end test through ONNX Runtime
+        shell: bash
+        run: |
+          ROOT="$(pwd -W 2>/dev/null || pwd)"
+          export DEEPBRYO_ORT_DYLIB="$ROOT/dist/ort/${{ matrix.lib }}"
+          export DEEPBRYO_TEST_MODEL_DIR="$ROOT/models/deepbryo-tiny"
+          cargo test --release -p deepbryo-core --test smoke --locked -- --nocapture
+
+      # Informational: does the GPU provider (CoreML / DirectML) work on this
+      # runner?  Hosted runners have no real GPU, so this may fall back.
+      - name: Run the CLI with the accelerated provider (informational)
+        continue-on-error: true
+        shell: bash
+        run: |
+          ROOT="$(pwd -W 2>/dev/null || pwd)"
+          export DEEPBRYO_ORT_DYLIB="$ROOT/dist/ort/${{ matrix.lib }}"
+          ./target/release/deepbryo-cli -i smoke_in -o smoke_auto --model-dir models/deepbryo-tiny --device auto -t 0.9
+          ls -l smoke_auto

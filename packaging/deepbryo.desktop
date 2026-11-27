@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=DeepBryo
+Comment=AI-assisted segmentation of cheilostome bryozoans
+Exec=deepbryo %f
+Icon=deepbryo
+Categories=Science;Biology;Graphics;
+MimeType=image/jpeg;image/png;image/tiff;image/bmp;
+Terminal=false

@@ -1,0 +1,113 @@
+name: Release
+
+# Builds the downloadable bundles for Windows, macOS and Linux.
+#
+# The model is not stored in git.  Convert your checkpoint once
+#   uv run tools/export_onnx.py deepbryo_tiny.pth --zip
+# and attach models/deepbryo-tiny-onnx.zip to a release tagged `model-v1`
+# (gh release create model-v1 models/deepbryo-tiny-onnx.zip --title "DeepBryo model").
+# The bundles then include it; without it they are built model-less and the
+# app asks for the model folder on first start.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      model_tag:
+        description: Release tag that holds deepbryo-tiny-onnx.zip
+        default: model-v1
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  MODEL_TAG: ${{ inputs.model_tag || 'model-v1' }}
+
+jobs:
+  bundle:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: linux-x64, os: ubuntu-22.04, ort: linux-x64 }
+          - { name: linux-x64-cuda, os: ubuntu-22.04, ort: linux-x64-cuda }
+          - { name: windows-x64, os: windows-latest, ort: windows-x64 }
+          - { name: macos-universal, os: macos-latest, ort: macos-universal }
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libegl1-mesa-dev libgles2-mesa-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build
+        if: runner.os != 'macOS'
+        run: cargo build --release --workspace --locked
+
+      - name: Build (macOS, universal)
+        if: runner.os == 'macOS'
+        env:
+          MACOSX_DEPLOYMENT_TARGET: "13.0"
+        run: |
+          cargo build --release --workspace --locked --target aarch64-apple-darwin
+          cargo build --release --workspace --locked --target x86_64-apple-darwin
+          mkdir -p target/universal
+          for b in deepbryo deepbryo-cli; do
+            lipo -create target/aarch64-apple-darwin/release/$b target/x86_64-apple-darwin/release/$b -output target/universal/$b
+          done
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fetch ONNX Runtime
+        run: python packaging/fetch_onnxruntime.py --target ${{ matrix.ort }} --out dist/ort
+
+      - name: Fetch the model
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release download "$MODEL_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'deepbryo-*-onnx.zip' --dir model_dl; then
+            mkdir -p models && (cd models && for z in ../model_dl/*.zip; do unzip -o -q "$z"; done)
+            echo "MODEL_ARG=--model-dir $(ls -d models/*/ | head -1 | sed 's:/$::')" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No model found in release '$MODEL_TAG'; building bundles without a model."
+            echo "MODEL_ARG=" >> "$GITHUB_ENV"
+          fi
+
+      - name: Package
+        shell: bash
+        run: |
+          BIN=target/release
+          [ "$RUNNER_OS" = "macOS" ] && BIN=target/universal
+          python packaging/package.py --bin-dir "$BIN" --ort-dir dist/ort $MODEL_ARG --out dist --name ${{ matrix.name }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeepBryo-${{ matrix.name }}
+          path: |
+            dist/*.zip
+            dist/*.tar.gz
+          if-no-files-found: error
+
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "DeepBryo $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber dist/DeepBryo-*
