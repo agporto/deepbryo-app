@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2021"
 license = "BSD-3-Clause"
 authors = ["Arthur Porto"]
-repository = "https://github.com/agporto/DeepBryo"
+repository = "https://github.com/agporto/deepbryo-app"
 rust-version = "1.95"
 
 [workspace.dependencies]

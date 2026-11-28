@@ -69,7 +69,7 @@ def main():
         "DeepBryo " + ver + "\n\n"
         "Start the 'deepbryo' application; 'deepbryo-cli' processes whole folders\n"
         "from a terminal (run it with --help).\n\n"
-        "Documentation: " + "https://github.com/agporto/DeepBryo\n"
+        "Documentation: https://github.com/agporto/deepbryo-app\n"
     )
 
     if system == "Darwin":
