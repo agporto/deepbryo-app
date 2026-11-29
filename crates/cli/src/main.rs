@@ -207,7 +207,15 @@ fn process(
 
 fn main() -> ExitCode {
     // app-cli.py spells the scale option "-sc"
-    let argv = std::env::args().map(|a| if a == "-sc" { "--scale".to_string() } else { a });
+    let argv = std::env::args().map(|a| {
+        if a == "-sc" {
+            "--scale".to_string()
+        } else if let Some(val) = a.strip_prefix("-sc=") {
+            format!("--scale={val}")
+        } else {
+            a
+        }
+    });
     match run(Args::parse_from(argv)) {
         Ok(true) => ExitCode::SUCCESS,
         Ok(false) => ExitCode::from(2),

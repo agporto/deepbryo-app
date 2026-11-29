@@ -26,17 +26,14 @@ It contains
 
 The detection pipeline, the measurements, the automated filter and the CSV
 output are tested against the original code (see
-[docs/VERIFICATION.md](docs/VERIFICATION.md)). Two things could not be checked
-when this port was written and need a first run on your side:
+[docs/VERIFICATION.md](docs/VERIFICATION.md)), and the original trained
+weights (`deepbryo-tiny.pth`) have been exported and verified end-to-end on
+the CPU. One area could not be checked by hand in this Linux environment:
 
-1. **The trained weights.** The port was developed without `deepbryo_tiny.pth`
-   (random weights with the same layout were used instead). Convert your
-   checkpoint as described under [The model](#the-model) and compare a few
-   images with the Python app.
-2. **GPU acceleration and the Windows and macOS builds.** They were written
-   on Linux and are built and smoke-tested by the GitHub workflows in this
-   repository, not by hand. The CPU path is the tested one; if the GPU path
-   misbehaves, choose *Processor only* in the menu of the app.
+* **GPU acceleration and the Windows and macOS builds.** They were written
+  on Linux and are built and smoke-tested by the GitHub workflows in this
+  repository, not by hand. The CPU path is the tested one; if the GPU path
+  misbehaves, choose *Processor only* in the menu of the app.
 
 ## Install
 
@@ -104,7 +101,7 @@ skipped, as in `app-cli.py`.
 The weights are not part of this repository. Convert your checkpoint once:
 
 ```
-uv run tools/export_onnx.py path/to/deepbryo_tiny.pth --zip
+uv run tools/export_onnx.py path/to/deepbryo-tiny.pth --zip
 ```
 
 ([uv](https://docs.astral.sh/uv/) installs what the script needs; or use any
@@ -135,10 +132,9 @@ gh release create model-v1 models/deepbryo-tiny-onnx.zip --title "DeepBryo model
 
 **Class names.** The checkpoint only stores class numbers. This port names
 them like the Python app does (`autozooid, orifice, avicularium, spiramen,
-ovicell, ascopore, opesia`). The repository's
-`configs/swin/mask_config_serve_tiny.py` lists them in a different
-(alphabetical) order; if that is the order your model was trained with, pass
-`--classes` to the export script.
+ovicell, ascopore, opesia`), which has been verified against `deepbryo-tiny.pth`
+on bryozoan micrographs. If you train a custom model with a different class
+order, pass `--classes` to the export script.
 
 ## Building from source
 

@@ -6,16 +6,22 @@
 #   "onnxruntime>=1.20",
 #   "numpy",
 # ]
+# [tool.uv.sources]
+# torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+# [[tool.uv.index]]
+# name = "pytorch-cpu"
+# url = "https://download.pytorch.org/whl/cpu"
+# explicit = true
 # ///
 """Convert a DeepBryo checkpoint (mmdetection Swin-T Mask R-CNN) to ONNX.
 
 Usage (one command, https://docs.astral.sh/uv/ installs the dependencies):
 
-    uv run tools/export_onnx.py path/to/deepbryo_tiny.pth
+    uv run tools/export_onnx.py path/to/deepbryo-tiny.pth
 
 or, in any Python >= 3.10 environment with torch, onnx and onnxruntime:
 
-    python tools/export_onnx.py path/to/deepbryo_tiny.pth
+    python tools/export_onnx.py path/to/deepbryo-tiny.pth
 
 Add --zip to also get models/deepbryo-tiny-onnx.zip, the file the release
 workflow bundles into the installers.
@@ -439,7 +445,7 @@ def check(path, module, inputs, names, tol=2e-3):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("checkpoint", type=Path, help="mmdetection checkpoint, e.g. deepbryo_tiny.pth")
+    ap.add_argument("checkpoint", type=Path, help="mmdetection checkpoint, e.g. deepbryo-tiny.pth")
     ap.add_argument("-o", "--out-dir", type=Path, default=Path("models/deepbryo-tiny"))
     ap.add_argument("--classes", nargs="+", default=None, help="class names in label order")
     ap.add_argument("--opset", type=int, default=17)
