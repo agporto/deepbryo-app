@@ -3,7 +3,7 @@ name: Release
 # Builds the downloadable bundles for Windows, macOS and Linux.
 #
 # The model is not stored in git.  Convert your checkpoint once
-#   uv run tools/export_onnx.py deepbryo_tiny.pth --zip
+#   uv run tools/export_onnx.py deepbryo-tiny.pth --zip
 # and attach models/deepbryo-tiny-onnx.zip to a release tagged `model-v1`
 # (gh release create model-v1 models/deepbryo-tiny-onnx.zip --title "DeepBryo model").
 # The bundles then include it; without it they are built model-less and the

@@ -457,6 +457,10 @@ impl<F: Fn(Event)> Worker<F> {
         let Some(engine) = &self.engine else {
             anyhow::bail!("the model is not loaded yet");
         };
+        if !self.folder.iter().any(|p| p == path) {
+            self.folder = images_in_folder_of(path);
+        }
+        self.current_path = Some(path.to_path_buf());
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -477,10 +481,6 @@ impl<F: Fn(Event)> Worker<F> {
             rows: Vec::new(),
             seconds: t0.elapsed().as_secs_f32(),
         });
-        if !self.folder.iter().any(|p| p == path) {
-            self.folder = images_in_folder_of(path);
-        }
-        self.current_path = Some(path.to_path_buf());
         self.refresh(true)
     }
 

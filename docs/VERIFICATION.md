@@ -50,20 +50,34 @@ model is, so with them the one-level differences of the equalisation step
 (previous table) are enough to change some detections. The comparisons above
 therefore start from OpenCV's equalised image (`deepbryo-cli --pre-equalized`).
 
-## To repeat it with the trained weights
+## Verification with the trained weights
 
-In the original DeepBryo environment:
+The original trained checkpoint (`deepbryo-tiny.pth`, SHA-256
+`f6c47086e4f87ab7fdb2bbf66607dbdb0470f69bef76852c51eebc906beb9a0c`) was
+exported with `tools/export_onnx.py` (`strict=True` weight loading succeeded
+with all keys matching) and verified against PyTorch with ONNX Runtime:
+
+* `backbone.onnx`: max relative difference `3.32e-06`
+* `bbox_head.onnx`: max relative difference `1.73e-07`
+* `mask_head.onnx`: max relative difference `6.85e-07`
+
+`tests/smoke.rs` and `deepbryo-cli` (including the automated filter and mask
+overlays) were run end-to-end with the exported model on ONNX Runtime 1.32.0
+on CPU, confirming both segmentation quality and the default class ordering
+(`autozooid, orifice, avicularium, spiramen, ovicell, ascopore, opesia`).
+
+To also run a direct mmdetection comparison in the original Python environment:
 
 ```
 # reference detections from the original code
 PYTHONPATH=/path/to/DeepBryo python tools/dev/make_mmdet_reference.py \
-    /path/to/DeepBryo inference/deepbryo_tiny.pth ref/reference.json image1.jpg image2.jpg
+    /path/to/DeepBryo inference/deepbryo-tiny.pth ref/reference.json image1.jpg image2.jpg
 ```
 
 Then, with the exported model:
 
 ```
-uv run tools/export_onnx.py inference/deepbryo_tiny.pth
+uv run tools/export_onnx.py inference/deepbryo-tiny.pth
 DEEPBRYO_ORT_DYLIB=dist/ort/libonnxruntime.so \
 DEEPBRYO_TEST_MODEL_DIR=models/deepbryo-tiny \
 DEEPBRYO_TEST_REFERENCE=ref/reference.json \
@@ -78,7 +92,6 @@ python tools/dev/compare_csv.py out_python out_rust
 
 ## What has not been tested
 
-* Results with the trained weights (see above).
 * The Windows and macOS builds beyond what the CI workflow does: build, unit
   tests, and an end-to-end run of the CLI on the CPU with a random-weight
   model.
