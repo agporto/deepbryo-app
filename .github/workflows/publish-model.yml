@@ -1,0 +1,79 @@
+name: Publish model
+
+# Downloads the DeepBryo checkpoint, converts it to ONNX (verifying against
+# PyTorch), and attaches the resulting zip to a GitHub release (default
+# `model-v1`) so the Release workflow bundles it into the installers.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish the exported ONNX zip to
+        default: model-v1
+        required: true
+      gdrive_id:
+        description: Google Drive file ID of the .pth checkpoint
+        default: 1vKf7joCt_QNwwq4IFauWYA4Lh8FMcBPo
+        required: true
+      checkpoint_name:
+        description: Checkpoint filename (recorded in model.json)
+        default: deepbryo-tiny.pth
+        required: true
+      expected_sha256:
+        description: Expected SHA-256 of the downloaded checkpoint (leave empty to skip check)
+        default: f6c47086e4f87ab7fdb2bbf66607dbdb0470f69bef76852c51eebc906beb9a0c
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install export dependencies (CPU)
+        run: |
+          pip install "torch>=2.4,<2.16" --index-url https://download.pytorch.org/whl/cpu
+          pip install "onnx>=1.16" "onnxruntime>=1.20" numpy
+
+      - name: Download checkpoint
+        env:
+          GDRIVE_ID: ${{ inputs.gdrive_id }}
+          CHECKPOINT_NAME: ${{ inputs.checkpoint_name }}
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+        run: |
+          curl -fL -o "$CHECKPOINT_NAME" \
+            "https://drive.usercontent.google.com/download?id=${GDRIVE_ID}&export=download&confirm=t"
+          ls -lh "$CHECKPOINT_NAME"
+          if [ -n "$EXPECTED_SHA256" ]; then
+            echo "${EXPECTED_SHA256}  ${CHECKPOINT_NAME}" | sha256sum -c -
+          fi
+
+      - name: Export and verify ONNX graphs
+        env:
+          CHECKPOINT_NAME: ${{ inputs.checkpoint_name }}
+        run: |
+          python tools/export_onnx.py "$CHECKPOINT_NAME" --zip
+          ls -lh models/
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          CHECKPOINT_NAME: ${{ inputs.checkpoint_name }}
+        run: |
+          ZIP_FILE=$(ls models/*-onnx.zip | head -1)
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP_FILE" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$ZIP_FILE" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "DeepBryo model" \
+              --notes "Exported ONNX weights converted from \`${CHECKPOINT_NAME}\` by \`tools/export_onnx.py\`. Bundled automatically by the Release workflow."
+          fi

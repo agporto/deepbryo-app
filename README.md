@@ -123,8 +123,9 @@ working directory, and the per-user data folder
 (`%APPDATA%\DeepBryo\models`, `~/Library/Application Support/DeepBryo/models`,
 `~/.local/share/DeepBryo/models`).
 
-To have the release workflow put the model into the bundles, attach the zip to
-a release tagged `model-v1`:
+To have the release workflow put the model into the bundles, run the
+*Publish model* GitHub Actions workflow (which downloads `deepbryo-tiny.pth`,
+exports and verifies it, and publishes `model-v1`), or attach the zip manually:
 
 ```
 gh release create model-v1 models/deepbryo-tiny-onnx.zip --title "DeepBryo model"
